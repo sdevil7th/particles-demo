@@ -1,65 +1,164 @@
-import Image from "next/image";
+"use client";
+
+import { useState, Suspense, useCallback, useEffect } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { OrbitControls, Stars } from "@react-three/drei";
+import { EffectComposer, Bloom } from "@react-three/postprocessing";
+import * as THREE from "three";
+import HandController from "./components/HandController";
+import ParticleSystem, { ShapeType } from "./components/ParticleSystem";
+import UIOverlay from "./components/UIOverlay";
+import { slokas } from "./data/slokas";
+
+// Camera Rig to handle Zoom smoothly
+function CameraRig({
+  zoomLevel,
+  isHandPresent,
+}: {
+  zoomLevel: number;
+  isHandPresent: boolean;
+}) {
+  const { camera } = useThree();
+
+  useFrame((state, delta) => {
+    // Target Z based on zoom level
+    // Zoom 0 (Far) -> 40
+    // Zoom 1 (Close) -> 10
+    const targetZ = 40 - zoomLevel * 30;
+
+    // Smoothly interpolate camera position
+    if (isHandPresent) {
+      const currentZ = camera.position.z;
+      const newZ = THREE.MathUtils.lerp(currentZ, targetZ, delta * 2);
+      camera.position.setZ(newZ);
+    }
+  });
+  return null;
+}
 
 export default function Home() {
+  const [tension, setTension] = useState(0.5);
+  const [shape, setShape] = useState<ShapeType>("sphere"); // Default Saturn
+  const [color, setColor] = useState("#FFFFE0"); // Default Star Yellow
+  const [activeSlokaId, setActiveSlokaId] = useState<number | null>(null);
+
+  // New State for Gestures
+  const [rotationDelta, setRotationDelta] = useState(0);
+  const [zoomLevel, setZoomLevel] = useState(0.5); // 0 to 1
+  const [isHandPresent, setIsHandPresent] = useState(false);
+  const [isPointing, setIsPointing] = useState(false);
+
+  // Handle "Click" triggered by Hand (close proximity or Index Finger)
+  const handleTriggerClick = useCallback(() => {
+    if (!activeSlokaId) {
+      const randomId = Math.floor(Math.random() * slokas.length) + 1;
+      setActiveSlokaId(randomId);
+    }
+  }, [activeSlokaId]);
+
+  // Auto-close modal if hand moves away or scatters (tension > 0.5)
+  // BUT only if we are NOT pointing (because pointing can look like 'scatter' to tension logic sometimes)
+  useEffect(() => {
+    let timeout: NodeJS.Timeout;
+
+    if (activeSlokaId && isHandPresent && !isPointing) {
+      // If hand moves away (Zoom < 0.8) OR hand opens (Scatter/Chaos Mode > 0.5)
+      if (zoomLevel < 0.8 || tension > 0.5) {
+        // Debounce slightly to prevent accidental closes - REDUCED to 50ms for responsiveness
+        timeout = setTimeout(() => {
+          setActiveSlokaId(null);
+        }, 50);
+      }
+    }
+
+    return () => clearTimeout(timeout);
+  }, [zoomLevel, tension, activeSlokaId, isHandPresent, isPointing]);
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <main className="w-full h-screen bg-black relative">
+      {/* Vision Layer */}
+      <HandController
+        onTensionChange={setTension}
+        onRotationChange={setRotationDelta}
+        onZoomChange={setZoomLevel}
+        onTriggerClick={handleTriggerClick}
+        onIndexFingerOnly={handleTriggerClick}
+        isHandPresent={setIsHandPresent}
+        onGestureChange={setIsPointing}
+      />
+
+      {/* UI Layer */}
+      <UIOverlay
+        currentShape={shape}
+        onShapeChange={setShape}
+        currentColor={color}
+        onColorChange={setColor}
+        activeSlokaId={activeSlokaId}
+        onCloseModal={() => setActiveSlokaId(null)}
+      />
+
+      {/* 3D Layer */}
+      <Canvas
+        camera={{ position: [0, 0, 20], fov: 45 }}
+        gl={{ antialias: false }}
+        dpr={[1, 2]}
+      >
+        <color attach="background" args={["#000000"]} />
+
+        {/* Lighting */}
+        <ambientLight intensity={0.5} />
+        <pointLight position={[10, 10, 10]} intensity={1} />
+        <pointLight position={[-10, -10, -10]} intensity={0.5} color="blue" />
+
+        {/* Environment */}
+        <Stars
+          radius={100}
+          depth={50}
+          count={5000}
+          factor={4}
+          saturation={0}
+          fade
+          speed={1}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+
+        {/* Camera Rig */}
+        <CameraRig zoomLevel={zoomLevel} isHandPresent={isHandPresent} />
+
+        {/* Content */}
+        <Suspense fallback={null}>
+          <ParticleSystem
+            shape={shape}
+            tension={tension}
+            color={color}
+            onParticleClick={setActiveSlokaId}
+            rotationDelta={rotationDelta}
+            isHandPresent={isHandPresent}
+          />
+        </Suspense>
+
+        {/* Post Processing for Glow */}
+        <EffectComposer>
+          <Bloom
+            luminanceThreshold={0.2}
+            mipmapBlur
+            intensity={0.8}
+            radius={0.4}
+          />
+        </EffectComposer>
+
+        {/* OrbitControls - Disabled when hand is present to avoid fighting */}
+        <OrbitControls
+          enableZoom={!isHandPresent}
+          enablePan={!isHandPresent}
+          enableRotate={!isHandPresent}
+          autoRotate={
+            !activeSlokaId && !isHandPresent && Math.abs(rotationDelta) < 0.001
+          }
+          autoRotateSpeed={0.5}
+          minDistance={5}
+          maxDistance={50}
+        />
+      </Canvas>
+    </main>
   );
 }
